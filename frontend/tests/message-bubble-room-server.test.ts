@@ -100,3 +100,57 @@ describe('message-bubble room server author and signature display', () => {
     expect(replyBtn).toBeUndefined();
   });
 });
+
+describe('message-bubble room-server compose wording', () => {
+  function outgoingGroup(): MessageGroup {
+    const msg: ChatMessage = {
+      id: 'out-1',
+      sender: 'My Node',
+      text: 'Hello room',
+      timestamp: new Date('2026-06-09T12:00:00Z'),
+      isOutgoing: true,
+      isSystem: false,
+      raw: 'Hello room',
+      mentions: [],
+      deliveryStatus: { status: 'sent' },
+    };
+    return {
+      sender: 'My Node',
+      isOutgoing: true,
+      isSystem: false,
+      messages: [msg],
+      startTime: msg.timestamp,
+      endTime: msg.timestamp,
+    };
+  }
+
+  async function mountOutgoing(roomServer: boolean) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    render(
+      html`<meshcore-message-bubble
+        .group=${outgoingGroup()}
+        .roomServer=${roomServer}></meshcore-message-bubble>`,
+      container,
+    );
+    const bubble = container.querySelector('meshcore-message-bubble') as HTMLElement & {
+      updateComplete: Promise<unknown>;
+    };
+    await bubble.updateComplete;
+    (bubble.shadowRoot!.querySelector('.bubble') as HTMLElement).click();
+    await bubble.updateComplete;
+    return bubble;
+  }
+
+  it('says Posted for an outgoing message in a room conversation', async () => {
+    const bubble = await mountOutgoing(true);
+    expect(bubble.shadowRoot!.querySelector('.message-dialog')!.textContent).toContain('Posted:');
+  });
+
+  it('says Sent for an outgoing message outside a room conversation', async () => {
+    const bubble = await mountOutgoing(false);
+    const text = bubble.shadowRoot!.querySelector('.message-dialog')!.textContent;
+    expect(text).toContain('Sent:');
+    expect(text).not.toContain('Posted:');
+  });
+});

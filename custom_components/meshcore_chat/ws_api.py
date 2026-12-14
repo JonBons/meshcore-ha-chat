@@ -38,6 +38,8 @@ from .const import (
     EVENT_MESHCORE_MESSAGE,
     EVENT_MESHCORE_MESSAGE_SEND_FAILED,
     MESHCORE_DOMAIN,
+    NODE_TYPE_ROOM_SERVER,
+    SERVICE_LOGIN_UPSTREAM,
 )
 from .message_store import MessageStore
 from .spam_filter import (
@@ -473,6 +475,7 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_add_contact)
     websocket_api.async_register_command(hass, ws_remove_contact)
     websocket_api.async_register_command(hass, ws_trace)
+    websocket_api.async_register_command(hass, ws_sync_room)
 
     # Spam filter (per-radio hide rules)
     websocket_api.async_register_command(hass, ws_get_spam_rules)
@@ -3353,6 +3356,105 @@ async def _ws_trace_explicit(
         _ws_send_error_safe(
             connection, msg["id"], ex, handler="ws_trace_explicit"
         )
+
+
+# ================================================================
+# Room server sync
+# ================================================================
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "meshcore_chat/sync_room",
+        vol.Required("pubkey_prefix"): str,
+        vol.Optional("entry_id"): str,
+        vol.Optional("password", default=""): str,
+    }
+)
+@websocket_api.async_response
+async def ws_sync_room(hass, connection, msg):
+    """Log in to a room server so it replays and then pushes its posts.
+
+    A room server only sends its stored posts to clients that have logged in.
+    The login carries the companion's per-contact sync timestamp, so the room
+    replays everything posted since the last sync. New posts then arrive as
+    normal ``meshcore_message`` events.
+
+    Delegates to the upstream ``meshcore.login`` service so the governed
+    traffic policy and contact lookup stay in the integration that owns the
+    radio. On a core without that service the error tells the user to update
+    meshcore-ha.
+    """
+    prefix = str(msg["pubkey_prefix"]).lower()
+    entry_id = msg.get("entry_id")
+
+    contacts = await _get_contacts_via_service(hass, entry_id)
+    if contacts is None:
+        connection.send_error(msg["id"], "not_found", "No MeshCore coordinator found")
+        return
+
+    contact = next(
+        (
+            c
+            for c in contacts
+            if str(c.get("pubkey_prefix") or "").lower().startswith(prefix)
+            or str(c.get("public_key") or "").lower().startswith(prefix)
+        ),
+        None,
+    )
+    if contact is None:
+        connection.send_result(
+            msg["id"], {"success": False, "reason": "contact_not_found"}
+        )
+        return
+    if contact.get("type") != NODE_TYPE_ROOM_SERVER:
+        connection.send_result(
+            msg["id"], {"success": False, "reason": "not_room_server"}
+        )
+        return
+
+    data: dict[str, object] = {
+        "pubkey_prefix": contact.get("pubkey_prefix") or prefix,
+    }
+    if entry_id:
+        data["entry_id"] = entry_id
+    password = msg.get("password") or ""
+    if password:
+        data["password"] = password
+
+    try:
+        result = await hass.services.async_call(
+            MESHCORE_DOMAIN,
+            SERVICE_LOGIN_UPSTREAM,
+            data,
+            blocking=True,
+            return_response=True,
+        )
+    except Exception as ex:  # noqa: BLE001 - surface the reason, do not crash the panel
+        _LOGGER.warning("sync_room: upstream login service failed: %s", ex)
+        detail = str(ex)
+        if "lane is empty" in detail.lower():
+            connection.send_result(
+                msg["id"],
+                {"success": False, "reason": "traffic_policy", "detail": detail},
+            )
+            return
+        connection.send_result(
+            msg["id"],
+            {
+                "success": False,
+                "reason": "service_unavailable",
+                "detail": "Update the meshcore integration to sync a room.",
+            },
+        )
+        return
+
+    connection.send_result(
+        msg["id"],
+        result
+        if isinstance(result, dict)
+        else {"success": False, "reason": "unexpected_response"},
+    )
 
 
 # ================================================================

@@ -4,6 +4,7 @@ import { panelStyles } from '../styles';
 import { firmwareNoticeStyles, firmwareUpdateInfo, renderFirmwareNotice } from '../firmware-notice';
 import type { HomeAssistant, PanelConfig, ManagedDevice, MeshCoreDevice, NeighborInfo, Contact } from '../types';
 import { getManagedDevices, executeRemote, getNeighbors, getContacts } from '../api';
+import { NODE_TYPE_ROOM_SERVER } from '../utils/room-server';
 import '../components/sensor-tile';
 import { ACTIVITY_GRAPH_ID, ACTIVITY_GRAPH_LABEL } from '../components/node-summary';
 import '../components/snr-chart';
@@ -319,6 +320,11 @@ export class DevicesPage extends LitElement {
       .section-icon.repeater {
         background: var(--repeater-color-bg);
         color: var(--repeater-color);
+      }
+
+      .section-icon.room-server {
+        background: rgba(156, 39, 176, 0.12);
+        color: #9c27b0;
       }
 
       .section-icon.client {
@@ -1057,6 +1063,11 @@ export class DevicesPage extends LitElement {
     // Also pass last_advert so the "Updated X ago" line under the coords
     // reflects when the contact was last heard (Unix seconds).
     const contact = this._contactsByPrefix[device.pubkey_prefix?.toLowerCase()];
+    // The upstream integration tracks a room server as a repeater device, so
+    // its entity IDs and capabilities are repeater-shaped. Only the label and
+    // icon should say "Room Server".
+    const roomServer = type === 'repeater' && contact?.type === NODE_TYPE_ROOM_SERVER;
+    const displayType = roomServer ? 'Room Server' : type === 'repeater' ? 'Repeater' : 'Client';
     const fallbackLat = contact?.adv_lat;
     const fallbackLon = contact?.adv_lon;
     const fallbackUpdated = contact?.last_advert;
@@ -1090,16 +1101,18 @@ export class DevicesPage extends LitElement {
             <span class="row-chevron" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6z"/></svg>
             </span>
-            <span class="section-icon ${type}" aria-hidden="true">
-              ${type === 'repeater'
-                ? html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 5c-3.87 0-7 3.13-7 7h2c0-2.76 2.24-5 5-5s5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4C5.93 1 1 5.93 1 12h2c0-4.97 4.03-9 9-9s9 4.03 9 9h2c0-6.07-4.93-11-11-11zm0 8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>`
-                : html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></svg>`}
+            <span class="section-icon ${roomServer ? 'room-server' : type}" aria-hidden="true">
+              ${roomServer
+                ? html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/></svg>`
+                : type === 'repeater'
+                  ? html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 5c-3.87 0-7 3.13-7 7h2c0-2.76 2.24-5 5-5s5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4C5.93 1 1 5.93 1 12h2c0-4.97 4.03-9 9-9s9 4.03 9 9h2c0-6.07-4.93-11-11-11zm0 8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>`
+                  : html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></svg>`}
             </span>
             <span class="device-name">${device.name}</span>
             ${phone
               // The icon shows the type on a phone; screen readers still hear it.
-              ? html`<span class="visually-hidden">${type === 'repeater' ? 'Repeater' : 'Client'}</span>`
-              : html`<span class="device-type">${type === 'repeater' ? 'Repeater' : 'Client'}</span>`}
+              ? html`<span class="visually-hidden">${displayType}</span>`
+              : html`<span class="device-type">${displayType}</span>`}
             ${!open && updateOffered
               ? html`<span class="update-marker" title="Firmware update available">Update</span>`
               : nothing}

@@ -5,7 +5,8 @@ import { MessageStore } from '../chat/message-store';
 import { UnreadController, markReadTailKey, pillLabel } from '../chat/unread-controller';
 import { buildRenderItems } from '../chat/message-parser';
 import { discoverChannelEntity, discoverContactEntity } from '../chat/entity-resolver';
-import { sendDirectMessage, sendChannelMessage, saveSpamRule } from '../api';
+import { sendDirectMessage, sendChannelMessage, saveSpamRule, syncRoom } from '../api';
+import { isRoomServer, roomRoleCanPost, type RoomRole } from '../utils/room-server';
 import { HIDE_ICON_PATH, SHOW_ICON_PATH } from '../utils/icons';
 import {
   describeSendFailure,
@@ -202,6 +203,12 @@ export class ChatPage extends LitElement {
   /** A short note after "Hide this sender" (saved, or why it failed). */
   @state() private _hideNotice: string | null = null;
   private _hideNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A short note after a room-server sync (done, or why it failed). */
+  @state() private _roomNotice: string | null = null;
+  private _roomNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  @state() private _syncingRoom = false;
+  /** Role the room granted at the last sync; null when unknown. */
+  @state() private _roomRole: RoomRole | null = null;
   /** Oldest message id when older messages were last loaded because all were hidden. */
   private _autoLoadedBefore: string | null = null;
   @state() private _currentEntityId: string | null = null;
@@ -536,6 +543,37 @@ export class ChatPage extends LitElement {
       color: var(--primary-text-color);
     }
 
+    /* Room-server marker next to the thread name. Purple matches the
+       room-server avatar in the conversation list and the Nodes tab. */
+    .room-chip {
+      display: inline-flex;
+      align-items: center;
+      margin-left: 8px;
+      padding: 1px 8px;
+      border-radius: 10px;
+      background: rgba(156, 39, 176, 0.12);
+      color: #9c27b0;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 18px;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+
+    .sync-room-btn.active {
+      color: var(--primary-color, #03a9f4);
+      animation: room-sync-spin 1s linear infinite;
+    }
+
+    @keyframes room-sync-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .sync-room-btn.active { animation: none; }
+    }
+
     .narrow-full {
       width: 100% !important;
     }
@@ -602,6 +640,22 @@ export class ChatPage extends LitElement {
       font-size: 13px;
       background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
       color: var(--primary-text-color);
+    }
+
+    .room-notice {
+      margin: 8px 16px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      background: rgba(156, 39, 176, 0.1);
+      color: var(--primary-text-color);
+    }
+
+    .room-compose-hint {
+      padding: 6px 16px 0;
+      font-size: 12px;
+      color: var(--secondary-text-color, #727272);
+      flex-shrink: 0;
     }
 
     .search-panel {
@@ -723,6 +777,14 @@ export class ChatPage extends LitElement {
     this.unread?.endConversation();
     this._stopMediaWatch?.();
     this._stopMediaWatch = null;
+    if (this._hideNoticeTimer) {
+      clearTimeout(this._hideNoticeTimer);
+      this._hideNoticeTimer = null;
+    }
+    if (this._roomNoticeTimer) {
+      clearTimeout(this._roomNoticeTimer);
+      this._roomNoticeTimer = null;
+    }
   }
 
   updated(changedProperties: Map<string, unknown>) {
@@ -903,8 +965,9 @@ export class ChatPage extends LitElement {
             <div class="chat-main narrow-full">
               <div class="narrow-header">
                 <button class="back-button" @click=${() => (this._narrowShowMessages = false)}>← Back</button>
-                <span class="narrow-conv-name">${this._getConversationName()}${this._renderScopeChip()}</span>
+                <span class="narrow-conv-name">${this._getConversationName()}${this._renderRoomChip()}${this._renderScopeChip()}</span>
                 <div class="chat-header-actions">
+                  ${this._renderSyncButton()}
                   ${this._renderHiddenToggle()}
                   <button class="header-action-btn" title="Search messages" aria-label="Search messages" @click=${() => { this._searchOpen = !this._searchOpen; }}><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></button>
                 </div>
@@ -972,9 +1035,10 @@ export class ChatPage extends LitElement {
           ${this.selectedId ? html`
             <div class="narrow-header" style="display: flex; align-items: center; padding: 8px 16px;">
               <div style="flex: 1; font-size: 14px; font-weight: 500; color: var(--primary-text-color);">
-                ${this._getConversationName()}${this._renderScopeChip()}
+                ${this._getConversationName()}${this._renderRoomChip()}${this._renderScopeChip()}
               </div>
               <div class="chat-header-actions">
+                ${this._renderSyncButton()}
                 ${this._renderHiddenToggle()}
                 <button class="header-action-btn" title="Search messages" aria-label="Search messages" @click=${() => { this._searchOpen = !this._searchOpen; }}><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></button>
               </div>
@@ -1063,6 +1127,9 @@ export class ChatPage extends LitElement {
         ${this._hideNotice
           ? html`<div class="hide-notice" role="status">${this._hideNotice}</div>`
           : html``}
+        ${this._roomNotice
+          ? html`<div class="room-notice" role="status">${this._roomNotice}</div>`
+          : html``}
         ${renderItems.length === 0 && !this._messageStore.loading && onlyHidden
           ? html`
               <div class="empty-state">
@@ -1076,18 +1143,27 @@ export class ChatPage extends LitElement {
           ? html`
               <div class="empty-state">
                 <div class="empty-icon"><svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" opacity="0.5"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 2l5 5h-5V4zM6 20V4h5v7h7v9H6z"/></svg></div>
-                <div class="empty-text">No messages yet</div>
-                <div class="empty-subtext">Be the first to send a message!</div>
+                <div class="empty-text">${this._isRoomSelected() ? 'No posts yet' : 'No messages yet'}</div>
+                <div class="empty-subtext">${this._isRoomSelected() ? 'Post to the room to start the conversation.' : 'Be the first to send a message!'}</div>
               </div>
             `
           : html``}
         ${this._renderItemsWithDivider(renderItems)}
         ${this._renderNewMessagesIndicator()}
       </div>
+      ${this._isRoomSelected()
+        ? html`<div class="room-compose-hint" role="note">${this._roomRole && !roomRoleCanPost(this._roomRole)
+            ? 'Read-only: this room will not accept posts from this companion. Add the room password in Settings → Add Repeater Station.'
+            : this._roomRole
+              ? 'Posting here shares the message with everyone in the room.'
+              : 'Posting here shares the message with everyone in the room. If your post does not appear, use Sync room so the room accepts it.'}</div>`
+        : html``}
       <div class="input-area">
         <textarea
-          placeholder="Type a message..."
-          aria-label="Message text. Press Enter to send, Shift+Enter for newline."
+          placeholder=${this._isRoomSelected() ? 'Post to the room…' : 'Type a message...'}
+          aria-label=${this._isRoomSelected()
+            ? 'Post text. Press Enter to post, Shift+Enter for newline.'
+            : 'Message text. Press Enter to send, Shift+Enter for newline.'}
           .value=${this._inputText}
           @input=${(e: Event) => {
             const ta = e.target as HTMLTextAreaElement;
@@ -1102,7 +1178,7 @@ export class ChatPage extends LitElement {
           ?disabled=${this._sending || !this.selectedId}></textarea>
         <button
           class="send-button"
-          aria-label="Send message"
+          aria-label=${this._isRoomSelected() ? 'Post to room' : 'Send message'}
           @click=${() => this._sendMessage()}
           ?disabled=${this._sending || !this.selectedId || !this._inputText.trim()}>
           <svg viewBox="0 0 24 24" fill="currentColor">
@@ -1201,7 +1277,8 @@ export class ChatPage extends LitElement {
           .group=${item.group}
           .canHide=${this.hass?.user?.is_admin === true}
           .timestampFormat=${this._messageTime.value}
-          .showHops=${this._showHops.value}></meshcore-message-bubble>
+          .showHops=${this._showHops.value}
+          .roomServer=${this._isRoomSelected()}></meshcore-message-bubble>
       `);
       messageIdx++;
     }
@@ -1297,6 +1374,8 @@ export class ChatPage extends LitElement {
   }
 
   private _onConversationSelected() {
+    // Role knowledge is per room, and only as fresh as the last sync.
+    this._roomRole = null;
     this._restoreFailedDraft();
     // Hidden messages start hidden again in every conversation.
     this._showHidden = false;
@@ -1543,6 +1622,101 @@ export class ChatPage extends LitElement {
     if (!conv) return this.selectedId;
     return 'pubkey_prefix' in conv ? (conv as Contact).adv_name : (conv as Channel).name;
   }
+
+  /** The active conversation object, or null when nothing valid is selected. */
+  private _selectedConversation(): Contact | Channel | null {
+    if (!this.selectedId) return null;
+    return (
+      this.conversations.find((c) =>
+        'pubkey_prefix' in c
+          ? (c as Contact).pubkey_prefix === this.selectedId
+          : String((c as Channel).channel_idx) === this.selectedId,
+      ) ?? null
+    );
+  }
+
+  /** True when the open conversation is a room server. */
+  private _isRoomSelected(): boolean {
+    return isRoomServer(this._selectedConversation());
+  }
+
+  /** Header chip that marks a room conversation and explains posting. */
+  private _renderRoomChip() {
+    if (!this._isRoomSelected()) return '';
+    return html`<span
+      class="room-chip"
+      title="Room server. Messages you send here are posted to everyone in the room, and posts by other members appear under their own names."
+      aria-label="Room server">Room</span>`;
+  }
+
+  /** "Sync room" action: log in so the room replays new posts. */
+  private _renderSyncButton() {
+    if (!this._isRoomSelected()) return '';
+    const label = this._syncingRoom ? 'Syncing room' : 'Sync room';
+    return html`
+      <button
+        class="header-action-btn sync-room-btn ${this._syncingRoom ? 'active' : ''}"
+        title="Log in to the room and fetch posts since the last sync"
+        aria-label=${label}
+        aria-busy=${this._syncingRoom ? 'true' : 'false'}
+        ?disabled=${this._syncingRoom}
+        @click=${() => this._onSyncRoom()}>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+      </button>`;
+  }
+
+  private _showRoomNotice(text: string) {
+    this._roomNotice = text;
+    if (this._roomNoticeTimer) clearTimeout(this._roomNoticeTimer);
+    this._roomNoticeTimer = setTimeout(() => {
+      this._roomNotice = null;
+      this._roomNoticeTimer = null;
+    }, 8000);
+  }
+
+  /**
+   * Log in to the open room so the room server replays posts since the last
+   * sync. New posts then arrive live; no explicit reload is needed.
+   */
+  private _onSyncRoom = async () => {
+    if (!this.hass || !this.config || !this.selectedId || this._syncingRoom) return;
+    const entryId = this.config.entry_id;
+    if (!entryId) return;
+    this._syncingRoom = true;
+    try {
+      const result = await syncRoom(this.hass, entryId, this.selectedId);
+      if (result.success) {
+        this._roomRole = result.role ?? null;
+        if (!roomRoleCanPost(result.role)) {
+          this._showRoomNotice(
+            'Synced. This companion can only read this room; posting needs the room password (add it in Settings).',
+          );
+        } else {
+          this._showRoomNotice('Room synced. New posts appear here as they arrive.');
+        }
+        return;
+      }
+      const reasons: Record<string, string> = {
+        not_room_server: 'This contact is not a room server.',
+        contact_not_found: 'The room server is no longer a contact.',
+        contact_not_on_device: 'Add the room server as a contact on the node first.',
+        not_connected: 'The companion is not connected.',
+        login_failed:
+          'The room did not accept the login. If it needs a password, add it as a tracked repeater in Settings.',
+        service_unavailable:
+          result.detail || 'Update the meshcore integration to sync a room.',
+        traffic_policy:
+          result.detail || 'Not enough mesh traffic credit right now. Try again shortly.',
+      };
+      const reason = result.reason || 'unknown';
+      this._showRoomNotice(reasons[reason] || `Could not sync the room (${reason}).`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this._showRoomNotice(`Could not sync the room: ${message}`);
+    } finally {
+      this._syncingRoom = false;
+    }
+  };
 
   /**
    * Persisted region scope of the active conversation, when it is a

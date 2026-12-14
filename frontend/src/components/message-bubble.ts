@@ -24,6 +24,8 @@ export class MessageBubble extends LitElement {
   @property({ type: String }) timestampFormat: 'relative' | 'clock' | 'time' | 'datetime' = 'relative';
   /** The "Show hop count" setting: ends a received message's line with its hop count. */
   @property({ type: Boolean }) showHops = false;
+  /** The open conversation is a room server: outgoing messages are posts. */
+  @property({ type: Boolean }) roomServer = false;
   /** True for administrators: offers "Hide this sender". */
   @property({ type: Boolean }) canHide = false;
 
@@ -526,7 +528,7 @@ export class MessageBubble extends LitElement {
               `
             : html``}
           <div style=${footerStyle}>
-            ${msg.isOutgoing ? 'Sent' : 'Received'}: ${fullDateTime}
+            ${msg.isOutgoing ? (this.roomServer ? 'Posted' : 'Sent') : 'Received'}: ${fullDateTime}
           </div>
           ${msg.isOutgoing && msg.deliveryStatus
             ? html`

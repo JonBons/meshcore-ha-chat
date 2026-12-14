@@ -1320,6 +1320,34 @@ export const REMOTE_COMMANDS: CommandDef[] = [
     responseFormat: 'OK or "ERR empty message"',
     remoteOnly: true,
   },
+  {
+    name: 'setperm',
+    description:
+      'Set a node’s access role on a room server or repeater: 0 removes it, 1 read-only, 2 read-write (can read and post), 3 admin. A full public key is needed to add or change a role; a prefix is enough to remove one.',
+    category: 'Room Server',
+    params: [
+      {
+        name: 'pubkey',
+        type: 'string',
+        description: 'Full public key (hex) of the node, or its prefix to remove an entry',
+        required: true,
+      },
+      {
+        name: 'permissions',
+        type: 'select',
+        description: 'Role to grant',
+        required: true,
+        selectOptions: [
+          { label: 'Guest / remove', value: '0' },
+          { label: 'Read-only', value: '1' },
+          { label: 'Read-write (can post)', value: '2' },
+          { label: 'Admin', value: '3' },
+        ],
+      },
+    ],
+    responseFormat: 'OK, or "Err - bad pubkey" / "Err - invalid params" / "Err - bad params"',
+    remoteOnly: true,
+  },
 
   // ========================
   // GPS

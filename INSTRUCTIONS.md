@@ -96,6 +96,18 @@ MeshCore channels are slot-based — each slot has an index, a name, and a share
 
 The change takes effect on the radio immediately. Other panels and other connected clients refresh on the next event tick.
 
+### Posting in a room server
+
+A room server is a contact, not a channel. It stores posts and relays them to every client that has logged in. In the chat list, room servers have a room icon, a **Room** badge, and their own **Rooms** filter.
+
+1. **Chat** tab → open the room under **Rooms** (or **All**).
+2. Type in the box that says **Post to the room…** and press Enter. Your post goes to the room and is stored for the members.
+3. Posts by other members appear under their own names, not the room's name.
+
+**Fetching posts after a gap.** A room only sends its stored posts to clients that have logged in. If you have been away, or the companion was offline, click **Sync room** in the chat header. It logs in and the room replays every post since your companion's last sync; new posts then arrive as they are posted. Any signed-in user can sync a room. If the room needs a password, add it as a tracked repeater in **Settings → Add Repeater Station** with the password, where the password is kept with the other radio settings. The manual **Sync room** button sends no password.
+
+On the **Devices** tab, a room server you track this way is labelled **Room Server** rather than **Repeater**.
+
 ### Searching messages across conversations
 
 Click the magnifying-glass icon in the Chat tab header (near the **Manage** gear) to open the cross-conversation message search. Type a query and the dialog returns matching messages from any stored conversation, with optional from / to date filters. Click any result to jump directly to that conversation at the matching message. Results are ranked by recency.

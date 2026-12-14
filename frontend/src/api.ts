@@ -10,6 +10,7 @@ import type {
   FloodScopes,
   SpamRule,
 } from './types';
+import type { RoomRole } from './utils/room-server';
 import { ServiceCallError } from './service-call-error';
 
 /**
@@ -506,6 +507,45 @@ export async function traceContact(
   // "timeout").  A try/catch here that rewraps into `new Error(String(err))`
   // would coerce the object to "[object Object]".
   return hass.callWS<TraceResult>(msg);
+}
+
+/**
+ * Result of a room-server sync. `success` is false with a `reason` when the
+ * room refused the login or the upstream integration is too old. The chat
+ * backend forwards the structured reply from `meshcore.login`.
+ */
+export interface SyncRoomResult {
+  success: boolean;
+  reason?: string;
+  detail?: string;
+  contact?: {
+    pubkey_prefix?: string;
+    adv_name?: string;
+    type?: number;
+    node_type_str?: string;
+  };
+  /** The ACL role the room granted, when the firmware sends it. */
+  role?: RoomRole;
+  /** Raw ACL permission byte: 0 guest, 1 read-only, 2 read-write, 3 admin. */
+  acl_permissions?: number;
+  /** Legacy permission byte, when present. */
+  permissions?: number;
+}
+
+/**
+ * Log in to a room server so it replays posts since the last sync. New posts
+ * then arrive through the normal live event relay.
+ */
+export async function syncRoom(
+  hass: HomeAssistant,
+  entryId: string,
+  pubkeyPrefix: string,
+): Promise<SyncRoomResult> {
+  return hass.callWS<SyncRoomResult>({
+    type: 'meshcore_chat/sync_room',
+    pubkey_prefix: pubkeyPrefix,
+    entry_id: entryId,
+  });
 }
 
 // ─── Spam filter ─────────────────────────────────────────────────────────

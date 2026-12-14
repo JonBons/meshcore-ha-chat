@@ -32,6 +32,14 @@ CONF_NAME_UPSTREAM: Final = "name"
 # versions; consumers treat absence as "no scopes available".
 CONF_FLOOD_SCOPES_UPSTREAM: Final = "flood_scopes"
 
+# Upstream meshcore service that logs in to a remote node. A room server only
+# pushes its stored posts to clients that have logged in, so the panel calls
+# this to sync a room. Same lifted-literal rationale as the keys above.
+SERVICE_LOGIN_UPSTREAM: Final = "login"
+
+# Upstream NodeType value for a room server (ADV_TYPE_ROOM in the firmware).
+NODE_TYPE_ROOM_SERVER: Final = 3
+
 # Events fired on hass.bus by the upstream meshcore integration that we
 # subscribe to from __init__.py.
 EVENT_MESHCORE_MESSAGE: Final = "meshcore_message"

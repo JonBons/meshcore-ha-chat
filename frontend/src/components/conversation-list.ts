@@ -3,9 +3,10 @@ import { customElement, property, state } from 'lit/decorators.js';
 import type { Contact, Channel } from '../types';
 import type { UnreadController } from '../chat/unread-controller';
 import { ChatOrderController, CHAT_ORDER, type ChatOrder } from './chat-settings';
+import { isContactConversation, isRoomServer } from '../utils/room-server';
 // manage-dialog is loaded by chat-page
 
-type ChatFilter = 'all' | 'unread' | 'dms' | 'channels';
+type ChatFilter = 'all' | 'unread' | 'rooms' | 'dms' | 'channels';
 
 type NodeType = 'client' | 'repeater' | 'room_server' | 'sensor';
 const NODE_TYPE_MAP: Record<number, NodeType> = {
@@ -90,6 +91,7 @@ export class ConversationList extends LitElement {
 
     .filter-bar {
       display: flex;
+      flex-wrap: wrap;
       padding: 12px 12px 8px;
       border-bottom: 1px solid var(--divider-color, #e0e0e0);
     }
@@ -97,7 +99,9 @@ export class ConversationList extends LitElement {
     .filter-bar > * + * { margin-left: 4px; }
 
     .filter-btn {
-      flex: 1;
+      flex: 1 1 30%;
+      min-width: 0;
+      margin-bottom: 4px;
       padding: 6px 4px;
       border: 1px solid var(--divider-color, #e0e0e0);
       border-radius: 16px;
@@ -199,6 +203,33 @@ export class ConversationList extends LitElement {
       color: var(--sensor-color);
     }
 
+    .conversation-name-row {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+
+    .conversation-name-row > * + * { margin-left: 6px; }
+
+    /* The name must be allowed to shrink so a long room name ellipsizes
+       instead of pushing the Room badge out of the row. */
+    .conversation-name-row .conversation-name {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .room-badge {
+      flex-shrink: 0;
+      padding: 1px 6px;
+      border-radius: 8px;
+      background: rgba(156, 39, 176, 0.12);
+      color: #9c27b0;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+
     .conversation-info {
       flex: 1;
       overflow: hidden;
@@ -294,6 +325,7 @@ export class ConversationList extends LitElement {
       <div class="filter-bar" role="tablist" aria-label="Conversation filter">
         ${this._renderFilterBtn('all', 'All')}
         ${this._renderFilterBtn('unread', 'Unread')}
+        ${this._renderFilterBtn('rooms', 'Rooms')}
         ${this._renderFilterBtn('dms', 'DMs')}
         ${this._renderFilterBtn('channels', 'Channels')}
       </div>
@@ -381,6 +413,7 @@ export class ConversationList extends LitElement {
   private _emptyMessage(): string {
     switch (this._activeFilter) {
       case 'unread': return 'No unread conversations';
+      case 'rooms': return 'No room servers';
       case 'dms': return 'No direct messages';
       case 'channels': return 'No channels';
       default: return 'No conversations yet';
@@ -388,11 +421,14 @@ export class ConversationList extends LitElement {
   }
 
   private _renderConversation(conv: Contact | Channel, listIdx: number) {
-    const isContact = 'pubkey_prefix' in conv;
+    const isContact = isContactConversation(conv);
     const type = isContact ? NODE_TYPE_MAP[(conv as Contact).type] : 'channel';
+    const room = isRoomServer(conv);
     const id = isContact ? (conv as Contact).pubkey_prefix : String((conv as Channel).channel_idx);
     const name = isContact ? (conv as Contact).adv_name : (conv as Channel).name;
-    const detail = isContact ? (conv as Contact).pubkey_prefix : `Channel ${(conv as Channel).channel_idx}`;
+    const detail = isContact
+      ? (conv as Contact).pubkey_prefix
+      : `Channel ${(conv as Channel).channel_idx}`;
     const avatar = isContact
       ? (conv as Contact).pubkey_prefix.substring(0, 2).toUpperCase()
       : `#${(conv as Channel).channel_idx}`;
@@ -400,17 +436,19 @@ export class ConversationList extends LitElement {
     const isActive = this.activeId === id;
 
     const unread = this._getUnreadCount(id);
+    const ariaDetail = isContact
+      ? room
+        ? `room server, ${(conv as Contact).pubkey_prefix}`
+        : (conv as Contact).pubkey_prefix
+      : `channel ${(conv as Channel).channel_idx}`;
     const ariaLabel = unread > 0
-      ? `${name}, ${detail}, ${unread} unread`
-      : `${name}, ${detail}`;
+      ? `${name}, ${ariaDetail}, ${unread} unread`
+      : `${name}, ${ariaDetail}`;
 
     // Roving tabindex: exactly one item in the list is the Tab stop.
     // Prefer the active item; if nothing is active, the first row.
     const hasActiveInList = this._filteredConversations.some(
-      (c) =>
-        ('pubkey_prefix' in c
-          ? (c as Contact).pubkey_prefix
-          : String((c as Channel).channel_idx)) === this.activeId,
+      (c) => this._convId(c) === this.activeId,
     );
     const isTabStop = isActive || (!hasActiveInList && listIdx === 0);
 
@@ -424,9 +462,16 @@ export class ConversationList extends LitElement {
         @click=${() => this.dispatchEvent(
           new CustomEvent('conversation-selected', { detail: { id, isContact } }),
         )}>
-        <div class="conversation-avatar ${type}">${avatar}</div>
+        <div class="conversation-avatar ${type}">
+          ${room
+            ? html`<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/></svg>`
+            : avatar}
+        </div>
         <div class="conversation-info">
-          <div class="conversation-name">${name}</div>
+          <div class="conversation-name-row">
+            <div class="conversation-name">${name}</div>
+            ${room ? html`<span class="room-badge">Room</span>` : html``}
+          </div>
           <div class="conversation-detail">${detail}</div>
         </div>
         ${unread > 0
@@ -449,7 +494,7 @@ export class ConversationList extends LitElement {
   }
 
   private _convId(conv: Contact | Channel): string {
-    return 'pubkey_prefix' in conv
+    return isContactConversation(conv)
       ? (conv as Contact).pubkey_prefix
       : String((conv as Channel).channel_idx);
   }
@@ -463,19 +508,22 @@ export class ConversationList extends LitElement {
         break;
       case 'unread':
         this._filteredConversations = this.conversations.filter((conv) => {
-          const isContact = 'pubkey_prefix' in conv;
-          const id = isContact ? (conv as Contact).pubkey_prefix : String((conv as Channel).channel_idx);
-          return this._getUnreadCount(id) > 0;
+          return this._getUnreadCount(this._convId(conv)) > 0;
         });
         break;
+      case 'rooms':
+        this._filteredConversations = this.conversations.filter((conv) => isRoomServer(conv));
+        break;
       case 'dms':
+        // Room servers are direct-message contacts too, but they have their
+        // own tab so "DMs" means one-to-one chats with non-room contacts.
         this._filteredConversations = this.conversations.filter(
-          (conv) => 'pubkey_prefix' in conv,
+          (conv) => isContactConversation(conv) && !isRoomServer(conv),
         );
         break;
       case 'channels':
         this._filteredConversations = this.conversations.filter(
-          (conv) => !('pubkey_prefix' in conv),
+          (conv) => !isContactConversation(conv),
         );
         break;
     }

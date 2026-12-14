@@ -10,7 +10,8 @@ Works as a **companion** to the [core meshcore integration](https://github.com/m
 
 ## Features (v0.5)
 
-- Sidebar chat panel with channels, DMs, and contact list
+- Sidebar chat panel with channels, DMs, room servers, and a contact list
+- Room servers get their own **Rooms** filter, a room icon and badge, a **Post to the room…** composer, posts shown under each member's own name, and a **Sync room** action that logs in to replay posts since the last sync
 - Chat list ordered by latest activity (channels and DMs each newest first) or in a fixed order (Settings → Chat)
 - Persistent message history (survives Home Assistant restarts)
 - Trace / path-discovery dialog with route visualization

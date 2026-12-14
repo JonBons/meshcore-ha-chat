@@ -4,9 +4,20 @@ All notable changes to **MeshCore Chat for Home Assistant** are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Room servers in the chat list and composer.** Room servers now have their own **Rooms** filter in the conversation list, a room icon and a **Room** badge, and a **Room** chip in the chat header. The composer says **Post to the room…** and explains that a post is shared with everyone in the room, and the empty room says **No posts yet** instead of the direct-message wording. Posts by other members still appear under their own names. A tracked room server now shows as **Room Server** on the Devices tab instead of **Repeater**.
+- **Sync a room.** The chat header has a **Sync room** button for a room server conversation. It logs in to the room so the room replays posts since the last sync; new posts then arrive live. If the room needs a password, the note says to add it as a tracked repeater in Settings, where the password is stored with the other radio settings. When the room reports that the login is read-only or guest, the composer says that this companion cannot post and why.
+- **Room access control from Issue Command.** The remote command list now offers `setperm`, which sets a node's role on a room server or repeater (guest/remove, read-only, read-write, admin) using the full public key. `get acl` stays out because the firmware only answers it over the serial CLI.
+- **`meshcore.login` service.** The core integration now logs in to a remote node. Logging in to a room server syncs its stored posts; logging in to a repeater or sensor node refreshes its authenticated status reads. It returns `success` plus the contact's name, key prefix and type, the granted `role` and `acl_permissions` when the firmware reports them, and a `reason` when the login is refused. This service is what **Sync room** calls.
+
 ### Changed
 
 - **Chat icons are coloured by node type (#87).** In the chat list and in the **Manage** window, each contact's round icon now shows what kind of node it is: green for clients, orange for repeaters, purple for room servers and grey for sensors. These are the colours the Nodes page already uses. Channels now use the panel's main colour instead of orange, so they no longer look like repeaters. The filter buttons in the chat list and the **Manage** window have a lighter look to match, and the icon in a node's details window uses slightly darker shades of the same colours. Thanks to [@Sodium-Hydrogen](https://github.com/Sodium-Hydrogen) for this change.
+
+### Requirements
+
+- **meshcore-ha with the `login` service.** Sync room uses it. On an older core, Sync room shows a message asking you to update meshcore-ha. Everything else that existed before keeps working on older cores.
 
 ## [0.5.0] - 2026-12-11
 

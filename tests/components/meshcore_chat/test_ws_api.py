@@ -4002,3 +4002,121 @@ async def test_ws_set_device_config_path_hash_mode_ok_counts_success(
     assert len(conn.results) == 1
     _, result = conn.results[0]
     assert "path_hash_mode" in result["changed"]
+
+
+# ─── ws_sync_room ───────────────────────────────────────────────────────
+
+_ROOM_CONTACT = {
+    "pubkey_prefix": "abcd1234",
+    "public_key": "abcd1234" + "0" * 56,
+    "type": 3,
+    "adv_name": "Town Square",
+    "added_to_node": True,
+}
+
+
+async def test_ws_sync_room_calls_upstream_login(hass):
+    """A room server contact is passed to meshcore.login and the reply is forwarded."""
+    conn = _Connection()
+    login = AsyncMock(return_value={"success": True, "contact": {"type": 3}})
+    with patch.object(
+        ws_api, "_get_contacts_via_service", AsyncMock(return_value=[_ROOM_CONTACT])
+    ), patch.object(hass.services, "async_call", login):
+        await _call_ws(
+            ws_api.ws_sync_room,
+            hass,
+            conn,
+            {"id": 1, "entry_id": "meshcore_entry", "pubkey_prefix": "abcd1234"},
+        )
+
+    assert not conn.errors
+    assert conn.results == [(1, {"success": True, "contact": {"type": 3}})]
+    login.assert_awaited_once()
+    _domain, service, data = login.await_args.args
+    assert service == "login"
+    assert data["pubkey_prefix"] == "abcd1234"
+    assert data["entry_id"] == "meshcore_entry"
+    assert "password" not in data
+    assert login.await_args.kwargs["return_response"] is True
+
+
+@pytest.mark.parametrize("node_type,reason", [(1, "not_room_server"), (2, "not_room_server")])
+async def test_ws_sync_room_rejects_non_room_contacts(hass, node_type, reason):
+    """A client or repeater contact is not a room and never reaches the service."""
+    conn = _Connection()
+    contact = {**_ROOM_CONTACT, "type": node_type}
+    login = AsyncMock()
+    with patch.object(
+        ws_api, "_get_contacts_via_service", AsyncMock(return_value=[contact])
+    ), patch.object(hass.services, "async_call", login):
+        await _call_ws(
+            ws_api.ws_sync_room,
+            hass,
+            conn,
+            {"id": 1, "entry_id": "meshcore_entry", "pubkey_prefix": "abcd1234"},
+        )
+
+    assert not conn.errors
+    assert conn.results == [(1, {"success": False, "reason": reason})]
+    login.assert_not_awaited()
+
+
+async def test_ws_sync_room_reports_unknown_contact(hass):
+    """No contact matches the prefix → contact_not_found."""
+    conn = _Connection()
+    login = AsyncMock()
+    with patch.object(
+        ws_api, "_get_contacts_via_service", AsyncMock(return_value=[])
+    ), patch.object(hass.services, "async_call", login):
+        await _call_ws(
+            ws_api.ws_sync_room,
+            hass,
+            conn,
+            {"id": 1, "entry_id": "meshcore_entry", "pubkey_prefix": "abcd1234"},
+        )
+
+    assert conn.results == [(1, {"success": False, "reason": "contact_not_found"})]
+    login.assert_not_awaited()
+
+
+async def test_ws_sync_room_reports_old_upstream(hass):
+    """An upstream without meshcore.login yields a friendly service_unavailable."""
+    conn = _Connection()
+    login = AsyncMock(side_effect=Exception("Service not found"))
+    with patch.object(
+        ws_api, "_get_contacts_via_service", AsyncMock(return_value=[_ROOM_CONTACT])
+    ), patch.object(hass.services, "async_call", login):
+        await _call_ws(
+            ws_api.ws_sync_room,
+            hass,
+            conn,
+            {"id": 1, "entry_id": "meshcore_entry", "pubkey_prefix": "abcd1234"},
+        )
+
+    assert not conn.errors
+    result = conn.results[0][1]
+    assert result["success"] is False
+    assert result["reason"] == "service_unavailable"
+    assert "meshcore" in result["detail"].lower()
+
+
+async def test_ws_sync_room_reports_traffic_policy(hass):
+    """An empty traffic lane is surfaced as its own reason, with the core's detail."""
+    conn = _Connection()
+    login = AsyncMock(
+        side_effect=Exception("Mesh traffic direct lane is empty; try again in 30 seconds")
+    )
+    with patch.object(
+        ws_api, "_get_contacts_via_service", AsyncMock(return_value=[_ROOM_CONTACT])
+    ), patch.object(hass.services, "async_call", login):
+        await _call_ws(
+            ws_api.ws_sync_room,
+            hass,
+            conn,
+            {"id": 1, "entry_id": "meshcore_entry", "pubkey_prefix": "abcd1234"},
+        )
+
+    result = conn.results[0][1]
+    assert result["success"] is False
+    assert result["reason"] == "traffic_policy"
+    assert "lane is empty" in result["detail"]

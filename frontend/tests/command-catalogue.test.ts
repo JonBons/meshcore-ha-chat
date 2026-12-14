@@ -39,6 +39,7 @@ describe('remote command list', () => {
     ['get radio.fem.txgain', 'Radio Settings'],
     ['set radio.fem.txgain', 'Radio Settings'],
     ['room.post', 'Room Server'],
+    ['setperm', 'Room Server'],
     ['power', 'Device Info'],
     ['get advert.loc', 'Location'],
     ['set advert.loc', 'Location'],
